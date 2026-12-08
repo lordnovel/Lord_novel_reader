@@ -2,104 +2,106 @@ import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
-void main() => runApp(LordApp());
+void main() => runApp(const MyApp());
 
-class LordApp extends StatelessWidget {
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'LORD Novel Reader',
       theme: ThemeData.dark(),
-      home: HomePage(),
+      home: const ReaderPage(),
     );
   }
 }
 
-class HomePage extends StatefulWidget {
+class ReaderPage extends StatefulWidget {
+  const ReaderPage({super.key});
   @override
-  State<HomePage> createState() => _HomePageState();
+  State<ReaderPage> createState() => _ReaderPageState();
 }
 
-class _HomePageState extends State<HomePage> {
-  late WebViewController controller;
-  FlutterTts tts = FlutterTts();
-  TextEditingController urlCtrl = TextEditingController(text: 'https://www.google.com/search?q=novel');
-  String status = 'Siap';
-  bool isPlaying = false;
-  String currentText = '';
+class _ReaderPageState extends State<ReaderPage> {
+  late final WebViewController _web;
+  final FlutterTts _tts = FlutterTts();
+  final _urlCtrl = TextEditingController(text: 'https://www.google.com');
+  bool _isReading = false;
 
   @override
   void initState() {
     super.initState();
-    controller = WebViewController()
+    _web = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(Colors.white)
       ..setNavigationDelegate(NavigationDelegate(
-        onPageFinished: (url) { setState(() { status = 'Halaman kebuka'; }); },
+        onPageFinished: (_) => setState(() {}),
       ))
-      ..loadRequest(Uri.parse(urlCtrl.text));
-    tts.setLanguage('id-ID');
-    tts.setSpeechRate(0.5);
-    tts.setPitch(1.0);
+      ..loadRequest(Uri.parse('https://www.google.com'));
+    _tts.setLanguage('id-ID');
+    _tts.setSpeechRate(0.5);
+    _tts.setCompletionHandler(() => setState(() => _isReading = false));
   }
 
-  Future<void> extractAndSpeak() async {
-    setState(() { status = 'Lagi ngambil teks novel...'; });
-    try {
-      final result = await controller.runJavaScriptReturningResult(
-        "(() => { let ps = document.querySelectorAll('p'); let t=''; ps.forEach(p=>{ if(p.innerText.length>50) t+=p.innerText+' '; }); if(t.length<500){ t=document.body.innerText; } return t.substring(0, 8000); })()"
-      );
-      String clean = result.toString().replaceAll(r'\"', '').replaceAll(r'\n', ' ');
-      if (clean.length < 100) { setState(() { status = 'Teks dikit, coba buka chapter dulu!'; }); return; }
-      currentText = clean;
-      setState(() { status = 'Lagi dibacain... ${clean.length} huruf'; isPlaying = true; });
-      await tts.speak(clean);
-    } catch (e) {
-      setState(() { status = 'Error: $e'; });
+  Future<void> _toggleRead() async {
+    if (_isReading) {
+      await _tts.stop();
+      setState(() => _isReading = false);
+      return;
     }
+    final raw = await _web.runJavaScriptReturningResult(
+      "document.body.innerText.substring(0, 8000)") as String;
+    final clean = raw.replaceAll('"', '').replaceAll('\\n', ' ');
+    setState(() => _isReading = true);
+    await _tts.speak(clean);
   }
 
-  Future<void> stopSpeak() async {
-    await tts.stop();
-    setState(() { isPlaying = false; status = 'Berhenti'; });
-  }
-
-  void goUrl() {
-    String u = urlCtrl.text.trim();
-    if (!u.startsWith('http')) { u = 'https://www.google.com/search?q=' + Uri.encodeComponent(u); }
-    controller.loadRequest(Uri.parse(u));
+  void _go() {
+    var url = _urlCtrl.text.trim();
+    if (!url.startsWith('http')) url = 'https://$url';
+    _web.loadRequest(Uri.parse(url));
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text('LORD PUBG Novel Reader')),
+      appBar: AppBar(
+        title: const Text('LORD Novel Reader'),
+        backgroundColor: Colors.black,
+      ),
       body: Column(
         children: [
           Padding(
-            padding: EdgeInsets.all(8),
-            child: Row(children: [
-              Expanded(child: TextField(controller: urlCtrl, decoration: InputDecoration(hintText: 'Cari novel / paste link...', border: OutlineInputBorder()))),
-              SizedBox(width: 8),
-              ElevatedButton(onPressed: goUrl, child: Text('GO')),
-            ]),
+            padding: const EdgeInsets.all(8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _urlCtrl,
+                    decoration: const InputDecoration(
+                      hintText: 'Masukkan URL...',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    onSubmitted: (_) => _go(),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton(onPressed: _go, child: const Text('GO')),
+              ],
+            ),
           ),
-          Container(padding: EdgeInsets.all(8), color: Colors.grey[900], child: Text(status, style: TextStyle(fontSize: 12))),
-          Expanded(child: WebViewWidget(controller: controller)),
+          Expanded(child: WebViewWidget(controller: _web)),
           Container(
-            padding: EdgeInsets.all(10),
             color: Colors.black,
+            padding: const EdgeInsets.symmetric(vertical: 10),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
-                ElevatedButton.icon(onPressed: () => controller.goBack(), icon: Icon(Icons.skip_previous), label: Text('PREV')),
-                ElevatedButton.icon(
-                  onPressed: isPlaying ? stopSpeak : extractAndSpeak,
-                  icon: Icon(isPlaying ? Icons.stop : Icons.play_arrow),
-                  label: Text(isPlaying ? 'STOP' : 'BACA'),
-                  style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-                ),
-                ElevatedButton.icon(onPressed: () => controller.goForward(), icon: Icon(Icons.skip_next), label: Text('NEXT')),
+                TextButton(onPressed: () => _web.goBack(), child: const Text('PREV', style: TextStyle(color: Colors.white))),
+                ElevatedButton(onPressed: _toggleRead, child: Text(_isReading ? 'STOP' : 'BACA')),
+                TextButton(onPressed: () => _web.goForward(), child: const Text('NEXT', style: TextStyle(color: Colors.white))),
               ],
             ),
           ),
